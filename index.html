@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Rapid — Jarvis-Style Voice Assistant</title>
+<style>
+  :root{
+    --bg:#0b0f14; --card:#0f1621; --accent:#ff6a00; --accent-2:#ffaa4d;
+    --text:#e9f1ff; --muted:#9fb1c7; --ok:#23d18b; --warn:#ffcc00; --err:#ff4d4d;
+  }
+  *{box-sizing:border-box}
+  body{margin:0; font-family:Inter,system-ui,Segoe UI,Roboto,Arial,sans-serif; background:linear-gradient(120deg,#0b0f14,#0c1320 55%,#0b0f14); color:var(--text)}
+  .container{max-width:980px; margin:0 auto; padding:24px 16px}
+  header{display:flex; gap:10px; align-items:center; justify-content:space-between; padding:12px 0}
+  .brand{display:flex; gap:12px; align-items:center; font-weight:800; letter-spacing:.3px}
+  .orb{
+    width:42px; height:42px; border-radius:50%;
+    background:radial-gradient(circle at 30% 30%, var(--accent-2), var(--accent) 60%, #7f2e00 100%);
+    box-shadow:0 0 24px rgba(255,106,0,.45), inset 0 0 18px rgba(255,255,255,.15);
+  }
+  .controls{display:flex; gap:8px; flex-wrap:wrap}
+  .btn{background:#101a26; color:var(--text); border:1px solid #1c2a3b; padding:10px 14px; border-radius:10px; cursor:pointer; font-weight:700}
+  .btn.accent{background:var(--accent); border-color:transparent; color:#fff}
+  .btn:disabled{opacity:.6; cursor:not-allowed}
+  .panel{
+    margin-top:16px; background:rgba(16,25,36,.6); border:1px solid #1b2940; border-radius:14px;
+    box-shadow:0 10px 30px rgba(0,0,0,.35); overflow:hidden
+  }
+  .statusbar{
+    display:flex; align-items:center; justify-content:space-between; gap:10px;
+    padding:10px 12px; background:#0e1520; border-bottom:1px solid #1b2940;
+  }
+  .status{display:flex; gap:10px; align-items:center}
+  .badge{padding:6px 10px; border-radius:999px; border:1px solid #1c2a3b; color:var(--muted); font-weight:700}
+  .badge.ok{border-color:#1d513d; color:var(--ok)}
+  .badge.warn{border-color:#66570b; color:var(--warn)}
+  .badge.err{border-color:#5b2222; color:var(--err)}
+  .chat{padding:14px; max-height:60vh; overflow:auto; display:flex; flex-direction:column; gap:10px}
+  .bubble{
+    max-width:82%; padding:12px 14px; border-radius:14px; line-height:1.35;
+    background:#121b28; border:1px solid #1b2940; color:#e6f0ff;
+  }
+  .bubble.me{margin-left:auto; background:#0f2236; border-color:#1c3a5c}
+  .bubble .meta{display:block; font-size:12px; color:var(--muted); margin-top:6px}
+  .composer{display:flex; gap:10px; padding:12px; border-top:1px solid #1b2940; background:#0e1520}
+  .composer input{flex:1; padding:12px; border-radius:10px; border:1px solid #1b2940; background:#0b121c; color:#e9f1ff}
+  .mic{
+    width:56px; height:56px; border-radius:50%; display:grid; place-items:center; font-size:22px;
+    background:var(--accent); color:#fff; border:0; box-shadow:0 8px 24px rgba(255,106,0,.35); cursor:pointer;
+    position:relative; overflow:hidden
+  }
+  .mic::after{content:""; position:absolute; inset:0; border-radius:inherit; box-shadow:0 0 0 0 rgba(255,106,0,.6); animation:none}
+  .mic.listening::after{animation:pulse 1.4s infinite}
+  @keyframes pulse{
+    0%{box-shadow:0 0 0 0 rgba(255,106,0,.55)}
+    70%{box-shadow:0 0 0 18px rgba(255,106,0,0)}
+    100%{box-shadow:0 0 0 0 rgba(255,106,0,0)}
+  }
+  .wave{height:38px; display:flex; align-items:flex-end; gap:3px}
+  .wave span{width:4px; height:8px; background:linear-gradient(var(--accent), var(--accent-2)); border-radius:3px; opacity:.85; transform-origin:bottom}
+  .wave.active span{animation:wbar 1200ms ease-in-out infinite}
+  .wave span:nth-child(2){animation-delay:.1s}
+  .wave span:nth-child(3){animation-delay:.2s}
+  .wave span:nth-child(4){animation-delay:.3s}
+  .wave span:nth-child(5){animation-delay:.4s}
+  @keyframes wbar{
+    0%,100%{height:8px}
+    50%{height:34px}
+  }
+  footer{margin:18px auto 10px; text-align:center; color:var(--muted); font-size:13px}
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <div class="brand"><div class="orb"></div><div>RAPID • Jarvis-style Assistant</div></div>
+    <div class="controls">
+      <button class="btn" id="wakeToggle">Wake-word: OFF</button>
+      <button class="btn" id="langToggle">Lang: Auto</button>
+      <button class="btn" id="themeToggle">Theme</button>
+    </div>
+  </header>
+
+  <div class="panel">
+    <div class="statusbar">
+      <div class="status">
+        <span class="badge" id="stateBadge">IDLE</span>
+        <span class="badge ok">Backend: <span id="health">checking…</span></span>
+      </div>
+      <div class="wave" id="wave">
+        <span></span><span></span><span></span><span></span><span></span>
+      </div>
+    </div>
+
+    <div class="chat" id="chat"></div>
+
+    <div class="composer">
+      <input id="input" placeholder="Ask Rapid… (hold Mic to talk, or type)" />
+      <button class="mic" id="micBtn" title="Hold to talk">🎙️</button>
+      <button class="btn accent" id="sendBtn">Ask</button>
+    </div>
+  </div>
+
+  <footer>© Rapid by Adarsh Tripathi — Voice • Search • OpenAI</footer>
+</div>
+
+<script>
+const API = "http://127.0.0.1:5000/ask";
+const chat = document.getElementById("chat");
+const input = document.getElementById("input");
+const sendBtn = document.getElementById("sendBtn");
+const micBtn = document.getElementById("micBtn");
+const wave = document.getElementById("wave");
+const stateBadge = document.getElementById("stateBadge");
+const wakeToggle = document.getElementById("wakeToggle");
+const langToggle = document.getElementById("langToggle");
+const healthEl = document.getElementById("health");
+
+let wakeOn = false;
+let forceLang = null; // "hi-IN" | "en-IN" | null
+let listening = false;
+let recognizing = null;
+let wakeBuffer = "";
+let speaking = false;
+
+// Health check
+fetch("http://127.0.0.1:5000/health").then(r=>r.json()).then(_=>healthEl.textContent="OK").catch(_=>healthEl.textContent="DOWN");
+
+// UI helpers
+function addBubble(text, who="bot"){
+  const b = document.createElement("div");
+  b.className = "bubble" + (who==="me"?" me":"");
+  b.innerHTML = text.replace(/\n/g,"<br>");
+  const meta = document.createElement("span");
+  meta.className = "meta";
+  meta.textContent = who==="me" ? "You" : "Rapid";
+  b.appendChild(meta);
+  chat.appendChild(b);
+  chat.scrollTop = chat.scrollHeight;
+}
+function setState(s){ stateBadge.textContent = s; }
+
+function speak(text){
+  if(!("speechSynthesis" in window)) return;
+  speaking = true;
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = (forceLang || (/[ऀ-ॿ]/.test(text) ? "hi-IN" : "en-IN"));
+  u.onend = ()=> speaking = false;
+  window.speechSynthesis.cancel(); // interrupt previous
+  window.speechSynthesis.speak(u);
+}
+
+async function askRapid(q){
+  addBubble(q, "me");
+  setState("THINKING"); wave.classList.remove("active");
+  try{
+    const res = await fetch(API, {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({query:q})
+    });
+    const data = await res.json();
+    addBubble(data.response, "bot");
+    speak(data.response);
+  }catch(e){
+    addBubble("⚠️ Cannot reach Rapid backend.", "bot");
+  }finally{
+    setState("IDLE");
+  }
+}
+
+// Send (text)
+sendBtn.onclick = ()=>{
+  const q = input.value.trim();
+  if(!q) return;
+  input.value = "";
+  askRapid(q);
+};
+input.addEventListener("keydown", (e)=>{
+  if(e.key==="Enter"){ sendBtn.click(); }
+});
+
+// Speech Recognition (hold-to-talk + wake word)
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+if(SR){
+  recognizing = new SR();
+  recognizing.interimResults = true;
+  recognizing.continuous = false;
+
+  recognizing.onresult = (e)=>{
+    let text = "";
+    for(let i= e.resultIndex; i<e.results.length; i++){
+      text += e.results[i][0].transcript;
+    }
+    if(!wakeOn){
+      // normal push-to-talk
+      input.value = text.trim();
+    }else{
+      // wake word buffer
+      wakeBuffer = (wakeBuffer + " " + text).trim().toLowerCase();
+      if(wakeBuffer.includes("hey rapid") || wakeBuffer.includes("hi rapid")){
+        wakeBuffer = "";
+        // start a second recognition to capture the actual command
+        setTimeout(()=> oneShotListen(true), 120);
+      }
+    }
+  };
+  recognizing.onstart = ()=>{
+    listening = true; micBtn.classList.add("listening"); wave.classList.add("active"); setState("LISTENING");
+  };
+  recognizing.onend = ()=>{
+    listening = false; micBtn.classList.remove("listening"); wave.classList.remove("active");
+    if(!wakeOn && input.value.trim()){
+      askRapid(input.value.trim()); input.value="";
+    }
+    if(wakeOn){ setState("IDLE"); }
+  };
+  recognizing.onerror = ()=>{ listening=false; micBtn.classList.remove("listening"); wave.classList.remove("active"); setState("IDLE"); };
+
+  function oneShotListen(isCommand=false){
+    if(!SR) return;
+    if(speaking) window.speechSynthesis.cancel();
+    recognizing.lang = forceLang || "en-IN";
+    recognizing.start();
+    if(isCommand){ setState("COMMAND"); }
+  }
+
+  // Hold-to-talk
+  micBtn.addEventListener("mousedown", ()=>{ if(!wakeOn) oneShotListen(); });
+  micBtn.addEventListener("touchstart", (e)=>{ e.preventDefault(); if(!wakeOn) oneShotListen(); });
+
+  // Wake word loop (toggle)
+  wakeToggle.onclick = ()=>{
+    wakeOn = !wakeOn;
+    wakeToggle.textContent = "Wake-word: " + (wakeOn?"ON":"OFF");
+    wakeBuffer = "";
+    if(wakeOn){ oneShotListen(); }
+    else if(listening){ recognizing.stop(); }
+  };
+}else{
+  wakeToggle.disabled = true;
+  addBubble("⚠️ Voice recognition not supported in this browser. Use Chrome/Edge desktop.", "bot");
+}
+
+// Language toggle
+langToggle.onclick = ()=>{
+  if(forceLang===null){ forceLang="hi-IN"; langToggle.textContent="Lang: Hindi"; }
+  else if(forceLang==="hi-IN"){ forceLang="en-IN"; langToggle.textContent="Lang: English"; }
+  else { forceLang=null; langToggle.textContent="Lang: Auto"; }
+};
+
+// Theme toggle (simple)
+document.getElementById("themeToggle").onclick = ()=>{
+  document.body.style.filter = document.body.style.filter ? "" : "invert(1) hue-rotate(180deg)";
+};
+</script>
+</body>
+</html>
